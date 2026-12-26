@@ -4,9 +4,9 @@ registerParser({
   authors: ["Vic Davis"],
   authorsLinks: ["https://github.com/VicDavis"],
   title: "Кинопоиск",
-  version: "1.2.0",
-  description: "Название, обложка, время и ссылка на фильм. Для сериалов показывает сезон и серию. Пауза до 20 минут.",
-  lastUpdated: "1798224553403",
+  version: "1.2.1",
+  description: "Название, обложка, время и ссылка на фильм. Для сериалов показывает сезон и серию. Пауза до 20 минут, пока вкладка на виду.",
+  lastUpdated: "1798305011324",
   mode: "watch",
   watchAutoDetect: "disable",
   category: ["video"],
@@ -18,6 +18,8 @@ registerParser({
     const END_MS = 15000;
     const HOLD_MS = 7000; // плеер перерисовывается: столько ждём, прежде чем убрать статус
     const NOW_KEY = "__vicKpWpNow";
+    const SEEN_KEY = "__vicKpWpSeen";
+    const HIDE_MS = 5000; // столько ждём, не откроют ли другую вкладку Кинопоиска
     const SENT_KEY = "__vicKpWpSent";
     const PLAYER = '[data-tid="ContentPlayerBody"], [data-tid="PlayerView"], [data-tid="FilmPlayerView"], [class*="PlayerSkin_layout"], [class*="PlayerManager_player"]';
     const EXCLUDE = '[data-tid*="Trailer" i], [data-tid*="Preview" i], [data-tid*="Advert" i], [data-tid="AdPlayer"], [data-tid="PromoPlayer"]';
@@ -364,6 +366,26 @@ registerParser({
       }
     }
 
+    // Видит ли пользователь Кинопоиск. Вкладка на виду отмечается при каждом запуске скрипта.
+    function siteSeen() {
+      let seen = null;
+      try { seen = JSON.parse(localStorage.getItem(SEEN_KEY)); } catch {}
+      if (!document.hidden) {
+        st.hiddenAt = 0;
+        try { localStorage.setItem(SEEN_KEY, JSON.stringify({ tab: st.tab, ts: now })); } catch {}
+        return true;
+      }
+      if (seen?.tab === st.tab) {
+        try { localStorage.removeItem(SEEN_KEY); } catch {}
+        seen = null;
+      }
+      if (!st.hiddenAt) {
+        st.hiddenAt = now;
+        setTimeout(st.refresh, HIDE_MS + 50);
+      }
+      return now - st.hiddenAt < HIDE_MS || now - (seen?.ts || 0) < 15000;
+    }
+
     function release() {
       try {
         if (JSON.parse(localStorage.getItem(NOW_KEY))?.tab === st.tab) localStorage.removeItem(NOW_KEY);
@@ -398,6 +420,7 @@ registerParser({
       window.addEventListener("storage", (e) => {
         if (e.key === NOW_KEY && st.sent) st.refresh();
       });
+      document.addEventListener("visibilitychange", () => st.refresh());
       window.addEventListener("pagehide", () => { st.hidden = true; release(); });
       window.addEventListener("pageshow", () => { st.hidden = false; st.refresh(); });
     }
@@ -414,6 +437,10 @@ registerParser({
       if (!own && !other) release();
       if (other && (st.sent || own?.playing)) show = current;
     }
+    // Пауза держит статус, пока на виду хоть одна вкладка Кинопоиска. Иначе Web Presence
+    // не покажет видео с другого сайта.
+    const seen = siteSeen();
+    if (show && !show.playing && !show.until && !seen) show = null;
     if (!show) {
       if (st.sent) {
         setSent(false);
